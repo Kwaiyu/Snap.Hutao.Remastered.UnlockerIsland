@@ -1,0 +1,39 @@
+name: Build UnlockerIsland
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap vcpkg and integrate with MSBuild
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
+          & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          & "$env:RUNNER_TEMP\vcpkg\vcpkg.exe" integrate install
+
+      - name: Build Release x64
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio with VC tools not found" }
+          Write-Host "VS: $vs"
+          $msvcRoot = Join-Path $vs "VC\Tools\MSVC"
+          $latestMsvc = (Get-ChildItem $msvcRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+          Write-Host "MSVC: $latestMsvc"
+          $toolset = if ($latestMsvc -like "14.5*") { "v145" } else { "v143" }
+          $msbuild = Join-Path $vs "MSBuild\Current\Bin\MSBuild.exe"
+          & $msbuild "src\Snap.Hutao.Remastered.UnlockerIsland.sln" /t:Snap_Hutao_Remastered_UnlockerIsland /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$toolset /m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Snap.Hutao.Remastered.UnlockerIsland
+          path: src/x64/Release/Snap.Hutao.Remastered.UnlockerIsland.dll
